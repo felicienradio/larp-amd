@@ -204,6 +204,15 @@ fn collecting() -> bool {
     tracing::enabled!(tracing::Level::DEBUG)
 }
 
+/// Records a host pad slot's packet-number change and step rise.
+pub(super) fn host_packet(slot: usize, steps: u32) {
+    if !collecting() {
+        return;
+    }
+    super::HOST_PACKETS[slot].fetch_add(1, Ordering::Relaxed);
+    super::HOST_PACKET_STEPS[slot].fetch_add(u64::from(steps), Ordering::Relaxed);
+}
+
 /// A reading call of the title's on `device` (`None`: none named).
 pub(super) fn call(call: Call, device: Option<usize>) {
     if !collecting() {
@@ -665,9 +674,13 @@ mod tests {
         let before = Snapshot::capture();
         let lines = Arc::new(Mutex::new(Vec::new()));
         let active_pad = PadState { buttons: 1, ..Default::default() };
+        let idle_pad = PadState::default();
 
         tracing::subscriber::with_default(Lines(lines.clone(), tracing::Level::INFO), || {
             assert!(!collecting());
+            let mut packets = super::super::Packets::default();
+            packets.read(0, 1, 0, &idle_pad);
+            packets.read(0, 4, 0, &idle_pad);
             poll_begins();
             poll_begins();
             poll_host(Duration::from_millis(1), Duration::from_millis(2));
@@ -693,11 +706,21 @@ mod tests {
     #[test]
     fn debug_level_collects_stats_and_emits_report_lines() {
         let _serial = serial();
+        for c in &super::super::HOST_PACKETS {
+            c.store(0, Ordering::Relaxed);
+        }
+        for c in &super::super::HOST_PACKET_STEPS {
+            c.store(0, Ordering::Relaxed);
+        }
         let lines = Arc::new(Mutex::new(Vec::new()));
         let active_pad = PadState { buttons: 1, ..Default::default() };
+        let idle_pad = PadState::default();
 
         tracing::subscriber::with_default(Lines(lines.clone(), tracing::Level::DEBUG), || {
             assert!(collecting());
+            let mut packets = super::super::Packets::default();
+            packets.read(0, 10, 0, &idle_pad);
+            packets.read(0, 13, 0, &idle_pad);
             poll_begins();
             poll_begins();
             poll_host(Duration::from_millis(1), Duration::from_millis(2));
@@ -721,6 +744,16 @@ mod tests {
         assert_eq!(lines.len(), 2, "{lines:#?}");
         assert!(
             lines[0].starts_with("host pads since the last line: "),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[0].contains("packet number changes per slot [2,"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[0].contains("its rise per slot [3,"),
             "{}",
             lines[0]
         );
