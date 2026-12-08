@@ -9838,7 +9838,7 @@ impl Host {
                 back: Vec::new(),
                 closed: Vec::new(),
                 backs: Vec::new(),
-                touch: Some(FlightTouch::Ready(Box::new(touch))),
+                touch: Some(Box::new(touch)),
                 layers,
                 sent_at,
             }));

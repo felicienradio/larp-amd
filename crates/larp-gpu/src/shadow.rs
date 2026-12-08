@@ -2036,7 +2036,7 @@ impl Shadow {
         let pooled = pooled.or_else(|| {
             let (heap, offset, placed) = crate::ownedslab::place(size)?;
             let buffer = host()?
-                .owned_title_buffer(size, Some((&heap, offset)))
+                .uav_buffer_from(&heap, offset, size)
                 .filter(|buffer| crate::poolheap::hold(buffer, &heap))?;
             slab = Some(placed);
             Some(buffer)
