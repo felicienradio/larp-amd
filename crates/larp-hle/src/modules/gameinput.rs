@@ -26,6 +26,7 @@ use crate::{HleExport, HleModule};
 
 pub mod mnk;
 pub mod mouse;
+mod padmap;
 mod playstation;
 mod script;
 mod sdl;
@@ -661,7 +662,8 @@ impl Hub {
             let asked = Instant::now();
             let mut source = lock(&self.source);
             let wait = asked.elapsed();
-            let mut pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
+            // The buttons as the player set them (`LARP_PAD_MAP`, Julia's Launcher's Controls page).
+            let mut pads: [_; PADS] = padmap::apply(std::array::from_fn(|slot| source.pad(slot)));
             // `LARP_TRAINER=1`: publish host pad buttons to Z-ROX's shared page and hold menu buttons while open.
             let all_buttons = pads.iter().flatten().fold(0u32, |b, p| b | p.buttons);
             let held_by_trainer = menu_share::exchange(all_buttons);
