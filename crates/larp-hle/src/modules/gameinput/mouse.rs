@@ -1985,6 +1985,7 @@ pub(super) fn discard_motion() {
     // `[` / `]` adjustment) would read the ADS-scaled sensitivity.
     ARMED_AIMING.store(false, Ordering::Relaxed);
     crate::mousehook::clear_motion();
+    crate::mousehook::menumouse::clear();
     let mut f = LOOK_FILTER.lock().unwrap_or_else(|e| e.into_inner());
     f.vx = 0.0;
     f.vy = 0.0;
@@ -2623,6 +2624,32 @@ pub fn handle_window_message(
             MENU_CAPTURE.store(MENU_CAP_OPEN, Ordering::Relaxed);
         }
     }
+    // A menu of the title (the pause menu, a dialog): the mouse is let go
+    // and points in it (`crate::mousehook::menumouse`), as on the map.
+    let title_ui = !menu_open
+        && !on_map
+        && !REBIND_CAPTURING.load(Ordering::Relaxed)
+        && crate::mousehook::menumouse::enabled()
+        && crate::mousehook::is_menu_or_paused();
+    if title_ui && owns_window_focus(capture_hwnd(), raw_input_hwnd(), target) {
+        if owns_capture(target) {
+            set_capture(hwnd, false);
+            MAP_RELEASED.store(true, Ordering::Relaxed);
+        }
+        crate::mousehook::menumouse::on_message(hwnd, message, wparam, lparam);
+        if matches!(
+            message,
+            wm::WM_MOUSEMOVE
+                | wm::WM_INPUT
+                | wm::WM_LBUTTONDOWN
+                | wm::WM_RBUTTONDOWN
+                | wm::WM_MBUTTONDOWN
+                | wm::WM_XBUTTONDOWN
+                | wm::WM_MOUSEWHEEL
+        ) {
+            return false;
+        }
+    }
     if on_map {
         let route = map_route(crate::mapmouse::wheel_only(), message);
         if route.let_go && owns_capture(target) {
@@ -2633,8 +2660,9 @@ pub fn handle_window_message(
             crate::mapmouse::on_message(hwnd, message, wparam, lparam);
             return false;
         }
-    } else if (MAP_RELEASED.load(Ordering::Relaxed)
-        || MENU_CAPTURE.load(Ordering::Relaxed) == MENU_CAP_OPEN)
+    } else if !title_ui
+        && (MAP_RELEASED.load(Ordering::Relaxed)
+            || MENU_CAPTURE.load(Ordering::Relaxed) == MENU_CAP_OPEN)
         && matches!(message, wm::WM_MOUSEMOVE | wm::WM_INPUT)
         && !menu_open
         && owns_window_focus(capture_hwnd(), raw_input_hwnd(), target)
@@ -2665,6 +2693,7 @@ pub fn handle_window_message(
                 MAP_RELEASED.store(false, Ordering::Relaxed);
                 MENU_CAPTURE.store(MENU_CAP_IDLE, Ordering::Relaxed);
                 crate::mapmouse::on_focus_lost();
+                crate::mousehook::menumouse::clear();
                 set_capture(hwnd, false);
             }
             false
@@ -2675,6 +2704,7 @@ pub fn handle_window_message(
                     MAP_RELEASED.store(false, Ordering::Relaxed);
                     MENU_CAPTURE.store(MENU_CAP_IDLE, Ordering::Relaxed);
                     crate::mapmouse::on_focus_lost();
+                    crate::mousehook::menumouse::clear();
                     set_capture(hwnd, false);
                 }
             } else {
@@ -2698,6 +2728,7 @@ pub fn handle_window_message(
                 MAP_RELEASED.store(false, Ordering::Relaxed);
                 MENU_CAPTURE.store(MENU_CAP_IDLE, Ordering::Relaxed);
                 crate::mapmouse::on_focus_lost();
+                crate::mousehook::menumouse::clear();
                 set_capture(hwnd, false);
             }
             false
@@ -3384,6 +3415,20 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     }
     if map.left_trigger {
         left_trigger = 1.0;
+    }
+    // A title menu's clicks and wheel (`crate::mousehook::menumouse`).
+    let menu = crate::mousehook::menumouse::pad();
+    for (pressed, bit) in [
+        (menu.a, A),
+        (menu.b, B),
+        (menu.left_shoulder, LEFT_SHOULDER),
+        (menu.right_shoulder, RIGHT_SHOULDER),
+        (menu.up, UP),
+        (menu.down, DOWN),
+    ] {
+        if pressed {
+            buttons |= bit;
+        }
     }
     if map.right_trigger {
         right_trigger = 1.0;

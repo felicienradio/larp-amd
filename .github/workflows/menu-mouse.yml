@@ -1,0 +1,38 @@
+name: Menu mouse build
+
+on:
+  push:
+    branches: [menu-mouse, menu-mouse-amd]
+  workflow_dispatch:
+
+concurrency:
+  group: menu-mouse-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build larp.exe (Windows)
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+      - name: Input tests (mouse, map, menus)
+        run: cargo test -p larp-hle --lib mouse
+      - name: Build release binary
+        run: cargo build --release -p larp
+      - name: Upload larp.exe (14 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: larp-${{ github.ref_name }}-${{ github.sha }}
+          path: target/release/larp.exe
+          retention-days: 14
+          if-no-files-found: error

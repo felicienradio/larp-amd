@@ -5,7 +5,8 @@
 //!
 //! Ported from Darner (`crates/darner-hle/src/mousehook.rs`, GPL-3.0,
 //! TrustNo1, git.gtahub.st/trustno1/Darner): the look hook and the radial
-//! wheel check.
+//! wheel check; the title's menu and pause flags ([`is_menu_or_paused`]) and
+//! the mouse in its menus ([`menumouse`]).
 //!
 //! Hooks `look_pull` (`0x140e4e3d0`), the one consumer that fills the
 //! `LookInputBlock` `(dHeading, dPitch)` radian deltas for both of the
@@ -26,6 +27,8 @@ use std::time::Instant;
 use larp_loader::callhook::{self, Regs};
 
 use crate::modules::gameinput::mouse;
+
+pub(crate) mod menumouse;
 
 const PREFERRED: usize = 0x1_4000_0000;
 const LOOK_PULL: usize = 0x00e4_e3d0;
@@ -68,6 +71,14 @@ static LAST_LOOK_US: AtomicU64 = AtomicU64::new(0);
 /// `(block, when, dx, dy)` of the last hand-out, for the second camera.
 static BLEND_LATCH: Mutex<(usize, u64, i32, i32)> = Mutex::new((0, 0, 0, 0));
 static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+/// The title's image when it is the known build (its look function's
+/// prologue matched), whether or not the camera hook is placed: for
+/// [`is_menu_or_paused`] and [`menumouse`].
+static IMAGE: AtomicUsize = AtomicUsize::new(0);
+/// More pause flags and the modal dialogs' manager (build 1.0.2.1), for
+/// [`is_menu_or_paused`].
+const EXTRA_PAUSE: usize = 0x0745_3ed0;
+const UI_MODAL_MGR: usize = 0x09e2_4df8;
 
 fn parse_direct_camera(value: Option<&str>) -> bool {
     match value.map(|v| v.trim().to_ascii_lowercase()) {
@@ -332,16 +343,62 @@ pub fn is_radial_wheel_active() -> bool {
     false
 }
 
+/// Whether a menu, the pause screen or a dialog of the title is up (or the
+/// world is not loaded yet), so the mouse is let go and points in it
+/// ([`menumouse`]). The weapon wheel is play, not a menu. False on an unknown
+/// build, which has no such flags to read. (Darner's `is_menu_or_paused`.)
+pub fn is_menu_or_paused() -> bool {
+    let base = IMAGE.load(Ordering::Acquire);
+    if base == 0 {
+        return false;
+    }
+    // SAFETY: `IMAGE` is set only for the known build (its look function's
+    // prologue matched); the RVAs lie in its mapped `.data`, and each pointer
+    // is checked before it is read through.
+    unsafe {
+        if *((base + UI_FRONTEND_ACTIVE) as *const u8) != 0
+            || *((base + USER_PAUSE) as *const u8) != 0
+            || *((base + MENU_PAUSE) as *const u8) != 0
+            || *((base + SYS_PAUSE) as *const u8) != 0
+            || ((base + LOCAL_PLAYER) as *const u64).read_unaligned() == 0
+        {
+            return true;
+        }
+        if let Some((entries, count)) = hud_table(base) {
+            if hud_comp_visible(base, entries, count, HUD_PAUSE_MENU)
+                || hud_comp_visible(base, entries, count, HUD_SHOP_MENU)
+            {
+                return true;
+            }
+            if hud_comp_visible(base, entries, count, HUD_QUICK_SELECT) {
+                return false;
+            }
+        }
+        if ((base + EXTRA_PAUSE) as *const u32).read_unaligned() != 0 {
+            return true;
+        }
+        let modal = ((base + UI_MODAL_MGR) as *const u64).read_unaligned();
+        ptr_ok(modal) && ((modal + 0x14) as *const u32).read_unaligned() != 0
+    }
+}
+
 /// Places the look hook when `LARP_MOUSE_CAMERA=direct` and the image is
 /// build 1.0.2.1 (its hook's prologue matches).
 ///
 /// # Safety
 /// `base` is the mapped title image and no title thread runs yet.
 pub unsafe fn install(base: usize) {
+    let found = bytes(base, LOOK_PULL, LOOK_PULL_PROLOGUE.len());
+    if found == LOOK_PULL_PROLOGUE {
+        // The known build: its menu flags can be read, hook or no hook, and
+        // the mouse points in its menus.
+        IMAGE.store(base, Ordering::Release);
+        // SAFETY: the title build matched and its threads have not started.
+        unsafe { menumouse::install(base) };
+    }
     if !*WANTED {
         return;
     }
-    let found = bytes(base, LOOK_PULL, LOOK_PULL_PROLOGUE.len());
     if found != LOOK_PULL_PROLOGUE {
         tracing::warn!(
             ?found,
