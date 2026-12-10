@@ -656,8 +656,9 @@ pub(crate) fn pad() -> MenuPad {
     if now >= ui.notch_until + PRESS_US && ui.notches != 0 {
         let up = ui.notches > 0;
         ui.notches -= if up { 1 } else { -1 };
-        ui.notch_until = now + PRESS_US;
-        ui.presses.push((if up { Press::Up } else { Press::Down }, ui.notch_until));
+        let until = now + PRESS_US;
+        ui.notch_until = until;
+        ui.presses.push((if up { Press::Up } else { Press::Down }, until));
     }
     for &(p, _) in &ui.presses {
         match p {
