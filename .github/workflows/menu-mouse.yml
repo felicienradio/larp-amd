@@ -2,7 +2,7 @@ name: Menu mouse build
 
 on:
   push:
-    branches: [menu-mouse, menu-mouse-amd, menu-mouse-rc4, menu-mouse-amd-rc4]
+    branches: [menu-mouse, menu-mouse-amd, menu-mouse-rc4, menu-mouse-amd-rc4, menu-mouse-rc4-chair]
   workflow_dispatch:
 
 concurrency:
@@ -27,6 +27,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Input tests (mouse, map, menus)
         run: cargo test -p larp-hle --lib mouse
+      - name: Seat tests (vehicle)
+        run: cargo test -p larp-hle --lib vehicle
       - name: Build release binary
         run: cargo build --release -p larp
       - name: Upload larp.exe (14 days)
