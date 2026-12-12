@@ -2,7 +2,7 @@ name: Menu mouse build
 
 on:
   push:
-    branches: [menu-mouse, menu-mouse-amd, menu-mouse-rc4, menu-mouse-amd-rc4, menu-mouse-amd-rc4-fsr, menu-mouse-amd-rc4-chair]
+    branches: [menu-mouse, menu-mouse-amd, menu-mouse-rc4, menu-mouse-amd-rc4, menu-mouse-amd-rc4-fsr, menu-mouse-amd-rc4-chair, menu-mouse-amd-131-chair]
   workflow_dispatch:
 
 concurrency:
